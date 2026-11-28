@@ -37,12 +37,45 @@ const createFakeStorage = (initial = {}) => {
   };
 };
 
-const runGbkel = ({ hostname, search = "", storage = createFakeStorage(), dataLayer }) => {
+const createFakeElement = ({ attributes = {}, parent = null } = {}) => {
+  const element = {
+    parentElement: parent,
+    attributes: Object.entries(attributes).map(([name, value]) => ({ name, value })),
+    getAttribute: (name) => attributes[name] ?? null,
+    closest: (selector) => {
+      const name = selector.slice(1, -1);
+      for (let node = element; node; node = node.parentElement) {
+        if (node.getAttribute(name) !== null) {
+          return node;
+        }
+      }
+      return null;
+    },
+    contains: (other) => {
+      for (let node = other; node; node = node.parentElement) {
+        if (node === element) {
+          return true;
+        }
+      }
+      return false;
+    },
+  };
+  return element;
+};
+
+const runGbkel = ({ hostname, search = "", storage = createFakeStorage(), dataLayer, canHover = true, lang = "en" }) => {
   const scripts = [];
+  const documentListeners = {};
+  const windowListeners = {};
+  const clock = { now: 0 };
   const deletedCaches = [];
   const state = { reloadCount: 0 };
   const window = {
     location: { hostname, search, reload: () => (state.reloadCount += 1) },
+    matchMedia: () => ({ matches: canHover }),
+    addEventListener: (type, listener) => {
+      windowListeners[type] = listener;
+    },
     localStorage: storage,
     caches: {
       keys: async () => ["old-a", "old-b"],
@@ -55,17 +88,27 @@ const runGbkel = ({ hostname, search = "", storage = createFakeStorage(), dataLa
   const document = {
     createElement: () => createFakeScript(),
     head: { append: (script) => scripts.push(script) },
+    documentElement: { lang },
+    hidden: false,
+    addEventListener: (type, listener) => {
+      documentListeners[type] = listener;
+    },
   };
 
-  runInNewContext(SOURCE, { window, document });
+  runInNewContext(SOURCE, { window, document, performance: { now: () => clock.now } });
 
   const urls = scripts.map((script) => script.src);
-  return { window, scripts, urls, deletedCaches, state };
+  return { window, document, scripts, urls, deletedCaches, state, documentListeners, windowListeners, clock };
 };
 
 const readGtagCommands = (dataLayer) => Array.from(dataLayer)
   .filter((entry) => Object.prototype.toString.call(entry) === "[object Arguments]")
   .map((entry) => JSON.parse(JSON.stringify([...entry])));
+
+const readSiteEvents = (dataLayer = []) => {
+  const siteEvents = Array.from(dataLayer).filter((entry) => typeof entry.event === "string");
+  return JSON.parse(JSON.stringify(siteEvents));
+};
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -199,5 +242,176 @@ describe("static/js/gbkel.js", () => {
 
     expect(alias).toMatchObject({ statusCode: 200, adapters: ["caprover"] });
     expect(alias?.to).toBe(`http://srv-captain--${app}:${port}/:splat`);
+  });
+
+  describe("window.gbkel.track", () => {
+    it("pushes the event with the page language and the parameters to the data layer", () => {
+      const { window } = runGbkel({ hostname: SITE, lang: "pt-BR" });
+      window.gbkel.track("room_enter", { how: "create" });
+
+      expect(readSiteEvents(window.dataLayer)).toStrictEqual([{ event: "room_enter", locale: "pt-BR", how: "create" }]);
+    });
+
+    it("lets a parameter replace the language", () => {
+      const { window } = runGbkel({ hostname: SITE });
+      window.gbkel.track("language_change", { locale: "pt-BR" });
+
+      expect(readSiteEvents(window.dataLayer)[0].locale).toBe("pt-BR");
+    });
+
+    it("is declared on local hosts too, and only fills the data layer", () => {
+      const { window, scripts } = runGbkel({ hostname: "localhost" });
+      window.gbkel.track("match_start", { playerCount: 3 });
+
+      expect(scripts).toHaveLength(0);
+      expect(readSiteEvents(window.dataLayer)).toStrictEqual([{ event: "match_start", locale: "en", playerCount: 3 }]);
+    });
+
+    it("reaches analytics when it is called before the script has loaded", () => {
+      const { window, scripts } = runGbkel({ hostname: SITE });
+      window.gbkel.track("match_end", { outcome: "won" });
+      scripts[0].listeners.load();
+      const sent = readGtagCommands(window.dataLayer).filter(([command]) => command === "event");
+
+      expect(sent).toStrictEqual([["event", "match_end", { locale: "en", outcome: "won" }]]);
+    });
+  });
+
+  describe("data-track-event", () => {
+    const createCard = () => {
+      const card = createFakeElement({ attributes: { "data-track-param-game-id": "zerod", "data-track-param-status": "live" } });
+      const banner = createFakeElement({
+        attributes: { "data-track-event": "game_card_click", "data-track-param-placement": "banner" },
+        parent: card,
+      });
+      return { card, banner };
+    };
+
+    it("sends the event with the parameters of the element and of its containers on a click", () => {
+      const { window, documentListeners } = runGbkel({ hostname: SITE });
+      const { banner } = createCard();
+      documentListeners.click({ button: 0, target: banner });
+
+      expect(readSiteEvents(window.dataLayer)).toStrictEqual([
+        { event: "game_card_click", locale: "en", game_id: "zerod", status: "live", placement: "banner" },
+      ]);
+    });
+
+    it("lets the closest element replace the parameter of a container", () => {
+      const { window, documentListeners } = runGbkel({ hostname: SITE });
+      const container = createFakeElement({ attributes: { "data-track-param-link": "outer" } });
+      const link = createFakeElement({
+        attributes: { "data-track-event": "footer_link_click", "data-track-param-link": "github" },
+        parent: container,
+      });
+      documentListeners.click({ button: 0, target: link });
+
+      expect(readSiteEvents(window.dataLayer)[0].link).toBe("github");
+    });
+
+    it("sends the event on a middle click, and not on a right click", () => {
+      const { window, documentListeners } = runGbkel({ hostname: SITE });
+      const { banner } = createCard();
+      documentListeners.auxclick({ button: 1, target: banner });
+      documentListeners.auxclick({ button: 2, target: banner });
+      documentListeners.click({ button: 2, target: banner });
+
+      expect(readSiteEvents(window.dataLayer)).toHaveLength(1);
+    });
+
+    it("ignores a click outside an element that has the attribute", () => {
+      const { window, documentListeners } = runGbkel({ hostname: SITE });
+      documentListeners.click({ button: 0, target: createFakeElement() });
+
+      expect(readSiteEvents(window.dataLayer)).toStrictEqual([]);
+    });
+  });
+
+  describe("data-track-hover", () => {
+    const createCard = () => createFakeElement({
+      attributes: { "data-track-hover": "game_card_hover", "data-track-param-game-id": "zerod" },
+    });
+    const createMouseEvent = (target, relatedTarget = null) => ({ pointerType: "mouse", target, relatedTarget });
+
+    it("sends the time of a mouse over the element, rounded to 100 ms, when the pointer leaves", () => {
+      const { window, documentListeners, clock } = runGbkel({ hostname: SITE });
+      const card = createCard();
+      documentListeners.pointerover(createMouseEvent(card));
+      clock.now = 1234;
+      documentListeners.pointerout(createMouseEvent(card));
+
+      expect(readSiteEvents(window.dataLayer)).toStrictEqual([
+        { event: "game_card_hover", locale: "en", game_id: "zerod", duration_ms: 1200 },
+      ]);
+    });
+
+    it("does not send while the pointer moves between parts of the same element", () => {
+      const { window, documentListeners, clock } = runGbkel({ hostname: SITE });
+      const card = createCard();
+      const inner = createFakeElement({ parent: card });
+      documentListeners.pointerover(createMouseEvent(card));
+      clock.now = 2000;
+      documentListeners.pointerout(createMouseEvent(card, inner));
+
+      expect(readSiteEvents(window.dataLayer)).toStrictEqual([]);
+    });
+
+    it("ignores a hover shorter than 500 ms and a pointer that is not a mouse", () => {
+      const { window, documentListeners, clock } = runGbkel({ hostname: SITE });
+      const card = createCard();
+      documentListeners.pointerover(createMouseEvent(card));
+      clock.now = 499;
+      documentListeners.pointerout(createMouseEvent(card));
+      documentListeners.pointerover({ pointerType: "touch", target: card });
+      clock.now = 5000;
+      documentListeners.pointerout(createMouseEvent(card));
+
+      expect(readSiteEvents(window.dataLayer)).toStrictEqual([]);
+    });
+
+    it("caps one hover at 30 seconds and sends at most five per element", () => {
+      const { window, documentListeners, clock } = runGbkel({ hostname: SITE });
+      const card = createCard();
+      [1, 2, 3, 4, 5, 6].forEach((round) => {
+        documentListeners.pointerover(createMouseEvent(card));
+        clock.now = round * 100000;
+        documentListeners.pointerout(createMouseEvent(card));
+      });
+      const durations = readSiteEvents(window.dataLayer).map((entry) => entry.duration_ms);
+
+      expect(durations).toStrictEqual([30000, 30000, 30000, 30000, 30000]);
+    });
+
+    it("sends the open hover when the page is hidden or left", () => {
+      const { window, document, documentListeners, windowListeners, clock } = runGbkel({ hostname: SITE });
+      const card = createCard();
+      documentListeners.pointerover(createMouseEvent(card));
+      clock.now = 700;
+      document.hidden = true;
+      documentListeners.visibilitychange();
+      windowListeners.pagehide();
+
+      expect(readSiteEvents(window.dataLayer).map((entry) => entry.duration_ms)).toStrictEqual([700]);
+    });
+
+    it("counts again from the next move after the page was hidden", () => {
+      const { window, document, documentListeners, clock } = runGbkel({ hostname: SITE });
+      const card = createCard();
+      documentListeners.pointerover(createMouseEvent(card));
+      document.hidden = true;
+      documentListeners.visibilitychange();
+      clock.now = 10000;
+      documentListeners.pointermove(createMouseEvent(card));
+      clock.now = 10800;
+      documentListeners.pointerout(createMouseEvent(card));
+
+      expect(readSiteEvents(window.dataLayer).map((entry) => entry.duration_ms)).toStrictEqual([800]);
+    });
+
+    it("does not listen to hovers on a device without hover", () => {
+      const { documentListeners } = runGbkel({ hostname: SITE, canHover: false });
+
+      expect(documentListeners.pointerover).toBeUndefined();
+    });
   });
 });
