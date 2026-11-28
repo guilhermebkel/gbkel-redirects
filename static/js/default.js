@@ -6,7 +6,7 @@ function getDefaultHead({ pageName }) {
 		<link rel="stylesheet" href="https://static.guilherr.me/css/stylesheet.css"></link>
 		<link rel="stylesheet" href="https://static.guilherr.me/css/font.css"></link>
 
-		<script src="https://static.guilherr.me/js/gtm.js"></script>
+		<script src="https://static.guilherr.me/js/gbkel.js"></script>
 
 		<title>${pageName} | Guilherme Mota</title>
 	`;
