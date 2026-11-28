@@ -1,0 +1,69 @@
+name: Deploy GTM proxy
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Image of the proxy (a tag or digest of ghcr.io/dnnspaul/go-gtm-ga-proxy)"
+        required: true
+        default: ghcr.io/dnnspaul/go-gtm-ga-proxy:latest
+  push:
+    branches: [main]
+    paths: [.github/workflows/deploy-gtm-proxy.yml]
+
+concurrency:
+  group: deploy-gtm-proxy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+# Why: the proxy is a third-party image that CapRover only points at (ADR 0008); this workflow is the only place that says how it is named and configured, so a change to a name or an endpoint is a pull request and a deploy.
+# Why: until CAPROVER_URL exists there is nothing to deploy, and a red run on every merge would only hide a real failure.
+jobs:
+  deploy:
+    if: ${{ vars.CAPROVER_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Why: the proxy is reached as cdn.guilherr.me through an alias of domainAliases.json (the redirect server forwards to this app), so ENDPOINT_URI and COOKIE_DOMAIN name that host and its site, not the app; scripts/gbkel.test.mjs keeps the alias, static/js/gbkel.js and this file in step.
+      - id: config
+        run: |
+          set -euo pipefail
+          env=$(jq -nc '{
+            ENDPOINT_URI: "cdn.guilherr.me",
+            JS_SUBDIRECTORY: "assets",
+            HTML_SUBDIRECTORY: "frames",
+            GA_PLUGINS_DIRECTORYNAME: "mods",
+            GTM_FILENAME: "app.js",
+            GTM_A_FILENAME: "app2.js",
+            GA_FILENAME: "lib.js",
+            GADEBUG_FILENAME: "lib-dev.js",
+            GTAG_FILENAME: "boot.js",
+            GA_COLLECT_ENDPOINT: "/e",
+            GA_COLLECT_REDIRECT_ENDPOINT: "/e/r",
+            GA_COLLECT_J_ENDPOINT: "/e/j",
+            GA4_COLLECT_ENDPOINT: "/e/g",
+            GA_CACHE_TIME: "3600",
+            GTM_CACHE_TIME: "3600",
+            RESTRICT_GTM_IDS: "true",
+            GTM_IDS: "W4RVNG3",
+            ENABLE_SERVER_SIDE_GA_COOKIES: "true",
+            GA_SERVER_SIDE_COOKIE: "_sid",
+            GA_CLIENT_SIDE_COOKIE: "_ga",
+            COOKIE_DOMAIN: "guilherr.me",
+            COOKIE_SECURE: "true",
+            PROXY_IP_HEADER: "X-Forwarded-For",
+            PROXY_IP_HEADER_INDEX: "0",
+            ENABLE_DEBUG_OUTPUT: "false"
+          }')
+          echo "env=${env}" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/caprover-deploy
+        with:
+          url: ${{ vars.CAPROVER_URL }}
+          password: ${{ secrets.CAPROVER_PASSWORD }}
+          app: gtm-proxy
+          image: ${{ inputs.image || 'ghcr.io/dnnspaul/go-gtm-ga-proxy:latest' }}
+          port: "8080"
+          env: ${{ steps.config.outputs.env }}
+          git-sha: ${{ github.sha }}

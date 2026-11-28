@@ -1,5 +1,5 @@
 name: CapRover deploy
-description: Create or update the CapRover app that runs the redirect server and deploy an image to it.
+description: Create or update a CapRover app and deploy an image to it.
 
 inputs:
   url:
@@ -14,9 +14,14 @@ inputs:
   image:
     description: Full image name with tag
     required: true
-  aliases-url:
-    description: Where the server reads domainAliases.json from (raw file on the main branch)
-    required: true
+  port:
+    description: Port the container listens on
+    required: false
+    default: "3000"
+  env:
+    description: JSON object of environment variables to set on the app; other variables of the app are kept
+    required: false
+    default: "{}"
   git-sha:
     description: Commit being deployed
     required: true
@@ -30,7 +35,8 @@ runs:
         CAPROVER_PASSWORD: ${{ inputs.password }}
         APP: ${{ inputs.app }}
         IMAGE_NAME: ${{ inputs.image }}
-        ALIASES_URL: ${{ inputs.aliases-url }}
+        CONTAINER_PORT: ${{ inputs.port }}
+        APP_ENV: ${{ inputs.env }}
         GIT_SHA: ${{ inputs.git-sha }}
       run: |
         set -euo pipefail
@@ -51,12 +57,12 @@ runs:
             "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/register" | ok
         fi
 
-        # Why: the server keeps no state, so it can run on more than one instance; it listens on 3000 (the Dockerfile) and CapRover keeps the HTTPS side.
-        update=$(definition | jq -c --arg aliases "$ALIASES_URL" '
+        # Why: an app of ours keeps no state, so it can run on more than one instance; CapRover keeps the HTTPS side. Only the variables named in `env` are replaced, so one set by hand in the dashboard survives a deploy.
+        update=$(definition | jq -c --argjson port "$CONTAINER_PORT" --argjson env "$APP_ENV" '
           .instanceCount = 1
           | .forceSsl = true
-          | .containerHttpPort = 3000
-          | .envVars = ([.envVars[]? | select(.key != "ALIASES_URL")] + [{key: "ALIASES_URL", value: $aliases}])')
+          | .containerHttpPort = $port
+          | .envVars = ([.envVars[]? | select(.key as $key | $env | has($key) | not)] + ($env | to_entries | map({key: .key, value: (.value | tostring)})))')
         api -d "$update" "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/update" | ok
 
         captain=$(jq -nc --arg image "$IMAGE_NAME" '{schemaVersion: 2, imageName: $image}')

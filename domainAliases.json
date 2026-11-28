@@ -115,6 +115,12 @@
 			"adapters": ["caprover"]
 		},
 		{
+			"from": "cdn.guilherr.me/*",
+			"to": "http://srv-captain--gtm-proxy:8080/:splat",
+			"statusCode": 200,
+			"adapters": ["caprover"]
+		},
+		{
 			"from": "discord.guilherr.me",
 			"to": "https://discordapp.com/users/guilhermebkel",
 			"statusCode": 301,
