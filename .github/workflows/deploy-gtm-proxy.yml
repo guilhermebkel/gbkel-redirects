@@ -65,5 +65,6 @@ jobs:
           app: gtm-proxy
           image: ${{ inputs.image || 'ghcr.io/dnnspaul/go-gtm-ga-proxy:latest' }}
           port: "8080"
+          force-ssl: "false"
           env: ${{ steps.config.outputs.env }}
           git-sha: ${{ github.sha }}
