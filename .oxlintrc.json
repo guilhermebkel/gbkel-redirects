@@ -24,7 +24,10 @@
     "coverage/",
     "lint-fixtures-*/",
     "scripts/legacy/",
-    "static/"
+    "static/*",
+    "!static/js/",
+    "static/js/*",
+    "!static/js/gbkel.js"
   ],
   "rules": {
     "constructor-super": "error",
