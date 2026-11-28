@@ -8,7 +8,7 @@ ADR 0008 serves Google Tag Manager from our own host, and `static/js/gbkel.js` w
 
 ## Decision
 
-`gbkel.js` does what the container did, in code that is linted like the rest of the repository. It loads `gtag.js` for the GA4 stream `G-EDCB7MNEED` through the proxy (`/assets/boot.js`), loads AdSense, adds the UNO widget on the game hosts, and refreshes the browser caches of the hub when `HUB_CACHE_VERSION` changes. GA4 sends page views and history changes itself (enhanced measurement), so no tag is needed for a single-page app. Once `gtag.js` has loaded, a wrapper on `dataLayer.push` turns each plain `{ event, ...parameters }` object into `gtag("event", event, parameters)`, so the sites keep pushing the same objects. Events that start with `gtm.` are ignored.
+`gbkel.js` does what the container did, in code that is linted like the rest of the repository. It loads `gtag.js` for the GA4 stream `G-EDCB7MNEED` through the proxy (`/assets/boot.js`), loads AdSense, adds the UNO widget on the game hosts, and clears the legacy uno cache (`refreshLegacyUnoCache`) in the browsers of old visitors of `uno.guilherr.me` when `LEGACY_UNO_CACHE_VERSION` changes. GA4 sends page views and history changes itself (enhanced measurement), so no tag is needed for a single-page app. Once `gtag.js` has loaded, a wrapper on `dataLayer.push` turns each plain `{ event, ...parameters }` object into `gtag("event", event, parameters)`, so the sites keep pushing the same objects. Events that start with `gtm.` are ignored.
 
 The proxy accepts the GA4 id next to the container id (`GTM_IDS`), and the container id stays until no site loads `gtm.js` any more.
 

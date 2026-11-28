@@ -9,7 +9,7 @@ const SOURCE = readFileSync(new URL("../static/js/gbkel.js", import.meta.url), "
 const SITE = "guilherr.me";
 const HUB = "uno.guilherr.me";
 const MEASUREMENT_ID = "G-EDCB7MNEED";
-const HUB_CACHE_KEY = "@uno-game-sw-cache";
+const LEGACY_UNO_CACHE_KEY = "@uno-game-sw-cache";
 
 const createFakeScript = () => {
   const listeners = {};
@@ -139,18 +139,18 @@ describe("static/js/gbkel.js", () => {
     expect(sent).toStrictEqual([["event", "game_card_click", { game_id: "zerod" }]]);
   });
 
-  it("clears the browser caches and reloads the hub once when its cache version changes", async () => {
-    const storage = createFakeStorage({ [HUB_CACHE_KEY]: "10" });
+  it("clears the browser caches and reloads the uno site once when its legacy cache version changes", async () => {
+    const storage = createFakeStorage({ [LEGACY_UNO_CACHE_KEY]: "10" });
     const { deletedCaches, state } = runGbkel({ hostname: HUB, storage });
     await settle();
 
-    expect(storage.values[HUB_CACHE_KEY]).toBe("11");
+    expect(storage.values[LEGACY_UNO_CACHE_KEY]).toBe("11");
     expect(deletedCaches).toStrictEqual(["old-a", "old-b"]);
     expect(state.reloadCount).toBe(1);
   });
 
-  it("leaves the caches alone when the hub cache version is current", async () => {
-    const storage = createFakeStorage({ [HUB_CACHE_KEY]: "11" });
+  it("leaves the caches alone when the legacy uno cache version is current", async () => {
+    const storage = createFakeStorage({ [LEGACY_UNO_CACHE_KEY]: "11" });
     const { deletedCaches, state } = runGbkel({ hostname: HUB, storage });
     await settle();
 

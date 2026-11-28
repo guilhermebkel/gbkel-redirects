@@ -3,10 +3,10 @@
   const PROXY_ORIGIN = "https://cdn.guilherr.me";
   const ANALYTICS_SCRIPT_URL = `${PROXY_ORIGIN}/assets/boot.js?id=${GA_MEASUREMENT_ID}`;
   const ADSENSE_SCRIPT_URL = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8181695516957399";
-  const WIDGET_SCRIPT_URL = "https://uno.guilherr.me/widget.js";
-  const WIDGET_LAYOUT = "tab";
-  const HUB_CACHE_KEY = "@uno-game-sw-cache";
-  const HUB_CACHE_VERSION = "11";
+  const UNO_WIDGET_SCRIPT_URL = "https://uno.guilherr.me/widget.js";
+  const UNO_WIDGET_LAYOUT = "tab";
+  const LEGACY_UNO_CACHE_KEY = "@uno-game-sw-cache";
+  const LEGACY_UNO_CACHE_VERSION = "11";
   const DATA_LAYER_NAME = "dataLayer";
   const RESERVED_EVENT_PREFIX = "gtm.";
   const LOCAL_HOST_PATTERN = /^(localhost|127(\.\d+){3}|\[?::1\]?|.+\.(localhost|local))$/;
@@ -64,13 +64,13 @@
     document.head.append(createScript(ADSENSE_SCRIPT_URL, { async: "", crossorigin: "anonymous" }));
   };
 
-  const loadWidget = () => {
-    document.head.append(createScript(WIDGET_SCRIPT_URL, { "defer": "", "data-layout": WIDGET_LAYOUT }));
+  const loadUnoWidget = () => {
+    document.head.append(createScript(UNO_WIDGET_SCRIPT_URL, { "defer": "", "data-layout": UNO_WIDGET_LAYOUT }));
   };
 
-  const markHubCacheCurrent = () => {
+  const markLegacyUnoCacheCurrent = () => {
     try {
-      window.localStorage.setItem(HUB_CACHE_KEY, HUB_CACHE_VERSION);
+      window.localStorage.setItem(LEGACY_UNO_CACHE_KEY, LEGACY_UNO_CACHE_VERSION);
       return true;
     } catch {
       // Why: storage that refuses writes would reload the page on every visit.
@@ -78,9 +78,9 @@
     }
   };
 
-  const isHubCacheOutdated = () => {
+  const isLegacyUnoCacheOutdated = () => {
     try {
-      return window.localStorage.getItem(HUB_CACHE_KEY) !== HUB_CACHE_VERSION;
+      return window.localStorage.getItem(LEGACY_UNO_CACHE_KEY) !== LEGACY_UNO_CACHE_VERSION;
     } catch {
       return false;
     }
@@ -91,8 +91,9 @@
     await Promise.all(cacheNames.map((cacheName) => window.caches.delete(cacheName)));
   };
 
-  const refreshHubCache = async () => {
-    if (!isHubCacheOutdated() || !markHubCacheCurrent()) {
+  const refreshLegacyUnoCache = async () => {
+    // @legacy: visitors of the old uno site kept its service worker caches; remove once no one has them.
+    if (!isLegacyUnoCacheOutdated() || !markLegacyUnoCacheCurrent()) {
       return;
     }
     await clearBrowserCaches();
@@ -100,9 +101,9 @@
   };
 
   const HOST_TO_TASKS = {
-    "uno.guilherr.me": [refreshHubCache],
-    "zerod.guilherr.me": [loadWidget],
-    "pebo.guilherr.me": [loadWidget],
+    "uno.guilherr.me": [refreshLegacyUnoCache],
+    "zerod.guilherr.me": [loadUnoWidget],
+    "pebo.guilherr.me": [loadUnoWidget],
   };
 
   const runTask = (task) => task();
