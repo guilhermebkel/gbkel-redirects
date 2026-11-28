@@ -7,7 +7,7 @@ const BOOLEAN_PREFIXES = ["is", "has", "should", "can", "must", "was", "did"];
 const TEST_FILES = ["src/**/*.test.ts", "scripts/**/*.test.mjs", "*.test.mjs", "tooling/*.test.mjs"];
 
 export default tseslint.config(
-  { ignores: ["**/dist/", "node_modules/", "coverage/", "static/"] },
+  { ignores: ["**/dist/", "node_modules/", "coverage/", "static/*", "!static/js/", "static/js/*", "!static/js/gbkel.js"] },
   {
     files: ["**/*.{ts,mjs,js}"],
     plugins: { "@typescript-eslint": tseslint.plugin },
@@ -76,6 +76,10 @@ export default tseslint.config(
       // Why: Oxlint's version also flags `??` inside a test, which the vitest plugin allows (docs/adr/0006-oxlint-with-a-minimal-eslint.md).
       "vitest/no-conditional-in-test": "error",
     },
+  },
+  {
+    files: ["static/js/gbkel.js"],
+    languageOptions: { sourceType: "script", globals: globals.browser },
   },
   {
     files: ["**/*.mjs", "**/*.js"],
