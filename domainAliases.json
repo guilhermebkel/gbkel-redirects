@@ -1,12 +1,6 @@
 {
 	"domainAliases": [
 		{
-			"from": "instance.guilherr.me",
-			"to": "https://captain.ec2.guilherr.me",
-			"statusCode": 301,
-			"adapters": ["caprover"]
-		},
-		{
 			"from": "linkedin.guilherr.me",
 			"to": "https://linkedin.com/in/guilhermebkel",
 			"statusCode": 301,
