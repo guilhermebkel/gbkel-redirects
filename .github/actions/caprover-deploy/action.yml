@@ -46,9 +46,9 @@ runs:
       run: |
         set -euo pipefail
         api() {
-          curl -fsS --max-time 900 -H "x-captain-auth: ${TOKEN}" -H "x-namespace: captain" -H "content-type: application/json" "$@"
+          curl -sS --max-time 900 -H "x-captain-auth: ${TOKEN}" -H "x-namespace: captain" -H "content-type: application/json" "$@"
         }
-        # Why: CapRover answers a refusal with HTTP 200 and a status other than 100, so without its description the job stops with no message.
+        # Why: CapRover answers a refusal with a status other than 100, sometimes under an HTTP error; curl is not given -f so the body, which has the reason, reaches `ok` instead of being thrown away.
         ok() {
           local step="$1" body
           body=$(cat)
