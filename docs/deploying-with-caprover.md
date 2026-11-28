@@ -63,6 +63,17 @@ The image carries `static/` and `pages/`: aliases that point to a local path (`/
 
 `/healthz` answers `200` for any host that no alias claims. An unknown host gets `404`; an origin that is down gets `502` with an empty body. The server runs locally with `node src/Setup/ServerSetup.ts`, and `curl -H "Host: linkedin.guilherr.me" http://localhost:3000/` shows a redirect.
 
+## The GTM proxy
+
+A second CapRover app runs a third-party image, `ghcr.io/dnnspaul/go-gtm-ga-proxy`, that serves Google Tag Manager and Analytics from our own host (ADR 0008). The `Deploy GTM proxy` workflow creates or updates the app (default name `gtm-proxy`, container port `8080`) and sets its variables; run it by hand (Actions, Deploy GTM proxy, Run workflow) or merge a change to the workflow file. It reuses `CAPROVER_URL` and `CAPROVER_PASSWORD`; the image is public, so CapRover needs no login.
+
+| Where | Name | Value |
+| --- | --- | --- |
+| Variable | `GTM_PROXY_APP` | optional; the app name, `gtm-proxy` when unset |
+| Variable | `GTM_PROXY_COOKIE_DOMAIN` | optional; the domain of the sites that load it, `CLOUDFLARE_ZONE` when unset |
+
+The host of the proxy is `<app>.<root domain>`, taken from `CAPROVER_URL` (`https://captain.<root domain>`). The sites do not call it by name: they load `static/js/gbkel.js`, a copy of `static/js/gtm.js` that points at `https://<app>.<root domain>/assets/app.js`. The file names and endpoints in the workflow are deliberately neutral, since filter lists match `gtm`, `gtag`, `analytics` and `collect` in a URL. Renaming the app, the root domain, a file name or the GTM container means editing both the workflow and `static/js/gbkel.js`; `scripts/gbkel.test.mjs` fails when they drift apart. The workflow does not bump the image on its own: `latest` is pulled again only when it runs.
+
 ## Rolling back
 
 Deploy an older tag in CapRover (App Configs, Deploy via image name: `ghcr.io/<owner>/gbkel-redirects:1.2.3`).
