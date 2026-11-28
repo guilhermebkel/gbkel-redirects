@@ -30,7 +30,7 @@ An alias *claims* a host for an adapter when its `adapters` list names it. Only 
 The pure layers (`Errors`, `Protocols`, `Utils`, `Schemas`, `Generators`). They import no Node built-in and do no IO, so every adapter shares them and tests need no network.
 
 **GTM proxy**:
-A CapRover app that runs a third-party image and serves Google Tag Manager and Analytics from our own host, with neutral file names. Sites load it through `static/js/gbkel.js`, which is `static/js/gtm.js` pointed at the proxy. It is not an alias and `domainAliases.json` does not know it (ADR 0008).
+A CapRover app (`gtm-proxy`) that runs a third-party image and serves Google Tag Manager and Analytics from our own host, with neutral file names. It has no domain of its own: an alias forwards `cdn.guilherr.me` to it, and sites load it through `static/js/gbkel.js`, which is `static/js/gtm.js` pointed at that host (ADR 0008).
 
 **Matcher**:
 The core code (`MatchUtil`) that takes a host, a path and a query string and returns the first alias in file order that matches, with the final location, or nothing.

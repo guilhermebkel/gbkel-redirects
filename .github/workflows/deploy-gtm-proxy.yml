@@ -26,18 +26,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Why: the app name becomes the first label of its host (<app>.<root domain>), so it is the only part of the proxy URL that this repository does not choose by file; static/js/gbkel.js carries the same host.
+      # Why: the proxy is reached as cdn.guilherr.me through an alias of domainAliases.json (the redirect server forwards to this app), so ENDPOINT_URI and COOKIE_DOMAIN name that host and its site, not the app; scripts/gbkel.test.mjs keeps the alias, static/js/gbkel.js and this file in step.
       - id: config
-        env:
-          CAPROVER_URL: ${{ vars.CAPROVER_URL }}
-          APP: ${{ vars.GTM_PROXY_APP || 'gtm-proxy' }}
-          COOKIE_DOMAIN: ${{ vars.GTM_PROXY_COOKIE_DOMAIN || vars.CLOUDFLARE_ZONE }}
         run: |
           set -euo pipefail
-          : "${COOKIE_DOMAIN:?set GTM_PROXY_COOKIE_DOMAIN (or CLOUDFLARE_ZONE): the domain of the sites that load the proxy}"
-          root="${CAPROVER_URL#https://captain.}"
-          env=$(jq -nc --arg host "${APP}.${root}" --arg cookie "$COOKIE_DOMAIN" '{
-            ENDPOINT_URI: $host,
+          env=$(jq -nc '{
+            ENDPOINT_URI: "cdn.guilherr.me",
             JS_SUBDIRECTORY: "assets",
             HTML_SUBDIRECTORY: "frames",
             GA_PLUGINS_DIRECTORYNAME: "mods",
@@ -57,19 +51,18 @@ jobs:
             ENABLE_SERVER_SIDE_GA_COOKIES: "true",
             GA_SERVER_SIDE_COOKIE: "_sid",
             GA_CLIENT_SIDE_COOKIE: "_ga",
-            COOKIE_DOMAIN: $cookie,
+            COOKIE_DOMAIN: "guilherr.me",
             COOKIE_SECURE: "true",
             PROXY_IP_HEADER: "X-Forwarded-For",
             PROXY_IP_HEADER_INDEX: "0",
             ENABLE_DEBUG_OUTPUT: "false"
           }')
           echo "env=${env}" >> "$GITHUB_OUTPUT"
-          echo "app=${APP}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/caprover-deploy
         with:
           url: ${{ vars.CAPROVER_URL }}
           password: ${{ secrets.CAPROVER_PASSWORD }}
-          app: ${{ steps.config.outputs.app }}
+          app: gtm-proxy
           image: ${{ inputs.image || 'ghcr.io/dnnspaul/go-gtm-ga-proxy:latest' }}
           port: "8080"
           env: ${{ steps.config.outputs.env }}
