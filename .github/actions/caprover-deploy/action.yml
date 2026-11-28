@@ -18,6 +18,10 @@ inputs:
     description: Port the container listens on
     required: false
     default: "3000"
+  force-ssl:
+    description: Redirect all HTTP traffic of the app to HTTPS; turn it off for an app that has no public domain
+    required: false
+    default: "true"
   env:
     description: JSON object of environment variables to set on the app; other variables of the app are kept
     required: false
@@ -36,6 +40,7 @@ runs:
         APP: ${{ inputs.app }}
         IMAGE_NAME: ${{ inputs.image }}
         CONTAINER_PORT: ${{ inputs.port }}
+        FORCE_SSL: ${{ inputs.force-ssl }}
         APP_ENV: ${{ inputs.env }}
         GIT_SHA: ${{ inputs.git-sha }}
       run: |
@@ -43,7 +48,15 @@ runs:
         api() {
           curl -fsS --max-time 900 -H "x-captain-auth: ${TOKEN}" -H "x-namespace: captain" -H "content-type: application/json" "$@"
         }
-        ok() { jq -e '.status == 100' > /dev/null; }
+        # Why: CapRover answers a refusal with HTTP 200 and a status other than 100, so without its description the job stops with no message.
+        ok() {
+          local step="$1" body
+          body=$(cat)
+          if ! jq -e '.status == 100' <<< "$body" > /dev/null 2>&1; then
+            echo "::error::CapRover refused to ${step}: $(jq -r '.description // "no description"' <<< "$body" 2>/dev/null || echo "${body:0:300}")"
+            exit 1
+          fi
+        }
 
         TOKEN=$(curl -fsS -H "x-namespace: captain" -H "content-type: application/json" \
           -d "$(jq -n --arg password "$CAPROVER_PASSWORD" '{password: $password}')" \
@@ -54,17 +67,18 @@ runs:
 
         if [ -z "$(definition)" ]; then
           api -d "$(jq -n --arg app "$APP" '{appName: $app, hasPersistentData: false}')" \
-            "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/register" | ok
+            "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/register" | ok "register the app"
         fi
 
         # Why: an app of ours keeps no state, so it can run on more than one instance; CapRover keeps the HTTPS side. Only the variables named in `env` are replaced, so one set by hand in the dashboard survives a deploy.
-        update=$(definition | jq -c --argjson port "$CONTAINER_PORT" --argjson env "$APP_ENV" '
+        update=$(definition | jq -c --argjson port "$CONTAINER_PORT" --argjson forceSsl "$FORCE_SSL" --argjson env "$APP_ENV" '
           .instanceCount = 1
-          | .forceSsl = true
+          | .forceSsl = $forceSsl
           | .containerHttpPort = $port
           | .envVars = ([.envVars[]? | select(.key as $key | $env | has($key) | not)] + ($env | to_entries | map({key: .key, value: (.value | tostring)})))')
-        api -d "$update" "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/update" | ok
+        [ -n "$update" ] || { echo "::error::The app ${APP} is not in the CapRover app list after it was registered"; exit 1; }
+        api -d "$update" "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/update" | ok "update the app settings"
 
         captain=$(jq -nc --arg image "$IMAGE_NAME" '{schemaVersion: 2, imageName: $image}')
         api -d "$(jq -n --arg content "$captain" --arg sha "$GIT_SHA" '{captainDefinitionContent: $content, gitHash: $sha}')" \
-          "${CAPROVER_URL}/api/v2/user/apps/appData/${APP}" | ok
+          "${CAPROVER_URL}/api/v2/user/apps/appData/${APP}" | ok "deploy the image"
