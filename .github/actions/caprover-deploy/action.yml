@@ -14,6 +14,9 @@ inputs:
   image:
     description: Full image name with tag
     required: true
+  git-sha:
+    description: Commit being deployed
+    required: true
   port:
     description: Port the container listens on
     required: false
@@ -22,13 +25,30 @@ inputs:
     description: Redirect all HTTP traffic of the app to HTTPS; turn it off for an app that has no public domain
     required: false
     default: "true"
+  websocket:
+    description: Websocket Support of the app (true or false); empty leaves it as it is
+    required: false
+    default: ""
+  instance-count:
+    description: Number of instances
+    required: false
+    default: "1"
+  enable-subdomain-ssl:
+    description: Enable HTTPS on the default subdomain of the app (true or false)
+    required: false
+    default: "false"
   env:
-    description: JSON object of environment variables to set on the app; other variables of the app are kept
+    description: JSON object of environment variables to set on the app; other variables of the base are kept
     required: false
     default: "{}"
-  git-sha:
-    description: Commit being deployed
-    required: true
+  remove-env:
+    description: JSON array of variable names to remove from the app, even when the base app has them
+    required: false
+    default: "[]"
+  base-app:
+    description: CapRover app whose variables this app inherits; empty keeps the variables of the app itself
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -39,10 +59,15 @@ runs:
         CAPROVER_PASSWORD: ${{ inputs.password }}
         APP: ${{ inputs.app }}
         IMAGE_NAME: ${{ inputs.image }}
+        GIT_SHA: ${{ inputs.git-sha }}
         CONTAINER_PORT: ${{ inputs.port }}
         FORCE_SSL: ${{ inputs.force-ssl }}
+        WEBSOCKET: ${{ inputs.websocket }}
+        INSTANCE_COUNT: ${{ inputs.instance-count }}
+        SUBDOMAIN_SSL: ${{ inputs.enable-subdomain-ssl }}
         APP_ENV: ${{ inputs.env }}
-        GIT_SHA: ${{ inputs.git-sha }}
+        REMOVE_ENV: ${{ inputs.remove-env }}
+        BASE_APP: ${{ inputs.base-app }}
       run: |
         set -euo pipefail
         api() {
@@ -63,19 +88,36 @@ runs:
           "${CAPROVER_URL}/api/v2/login" | jq -er '.data.token')
         echo "::add-mask::${TOKEN}"
 
-        definition() { api "${CAPROVER_URL}/api/v2/user/apps/appDefinitions" | jq -c --arg app "$APP" '.data.appDefinitions[] | select(.appName == $app)'; }
+        definition() { api "${CAPROVER_URL}/api/v2/user/apps/appDefinitions" | jq -c --arg app "${1:-$APP}" '.data.appDefinitions[] | select(.appName == $app)'; }
 
         if [ -z "$(definition)" ]; then
           api -d "$(jq -n --arg app "$APP" '{appName: $app, hasPersistentData: false}')" \
             "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/register" | ok "register the app"
         fi
 
-        # Why: an app of ours keeps no state, so it can run on more than one instance; CapRover keeps the HTTPS side. Only the variables named in `env` are replaced, so one set by hand in the dashboard survives a deploy.
-        update=$(definition | jq -c --argjson port "$CONTAINER_PORT" --argjson forceSsl "$FORCE_SSL" --argjson env "$APP_ENV" '
-          .instanceCount = 1
+        if [ "$SUBDOMAIN_SSL" = "true" ] && [ "$(definition | jq -r '.hasDefaultSubDomainSsl')" != "true" ]; then
+          api -d "$(jq -n --arg app "$APP" '{appName: $app}')" \
+            "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/enablebasedomainssl" | ok "enable HTTPS on the default subdomain"
+        fi
+
+        base=$(definition "${BASE_APP:-$APP}")
+        if [ -z "$base" ]; then
+          if [ -n "$BASE_APP" ] && [ "$BASE_APP" != "$APP" ]; then
+            echo "::error::The app ${BASE_APP} does not exist, so ${APP} cannot inherit its variables."
+            exit 1
+          fi
+          base='{"envVars":[]}'
+        fi
+
+        # Why: only the variables named in `env` are replaced and those in `remove-env` are dropped, so one set by hand in the dashboard (or inherited from the base app) survives a deploy.
+        update=$(definition | jq -c --argjson base "$(echo "$base" | jq -c '.envVars // []')" --argjson env "$APP_ENV" --argjson drop "$REMOVE_ENV" \
+          --argjson port "$CONTAINER_PORT" --argjson forceSsl "$FORCE_SSL" --argjson count "$INSTANCE_COUNT" --argjson ws "${WEBSOCKET:-null}" '
+          .instanceCount = $count
           | .forceSsl = $forceSsl
           | .containerHttpPort = $port
-          | .envVars = ([.envVars[]? | select(.key as $key | $env | has($key) | not)] + ($env | to_entries | map({key: .key, value: (.value | tostring)})))')
+          | (if $ws == null then . else .websocketSupport = $ws end)
+          | .envVars = ([$base[] | select(.key as $key | ($env | has($key) | not) and ($drop | index($key) | not))]
+              + ($env | to_entries | map({key: .key, value: (.value | tostring)})))')
         [ -n "$update" ] || { echo "::error::The app ${APP} is not in the CapRover app list after it was registered"; exit 1; }
         api -d "$update" "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/update" | ok "update the app settings"
 

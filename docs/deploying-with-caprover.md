@@ -4,9 +4,9 @@ How a release of the redirect server reaches CapRover. The server is a Docker im
 
 ## What a release publishes
 
-Run the `Release` workflow by hand (Actions, Release, Run workflow, on `main`) and pick `patch`, `minor` or `major`. In one run it:
+Run the `Release` workflow by hand (Actions, Release, Run workflow, on `main`) and pick `patch`, `minor`, `major` or `none` (`none` releases the current version as it is, or resumes a release whose tag exists but whose deploy failed). In one run it:
 
-1. runs the full `pnpm check`;
+1. requires a green CI on the commit being released (`ci-green`); it does not run the checks again;
 2. bumps `version` in `package.json`, commits `release: vX.Y.Z [skip ci]` to `main` and pushes the tag `vX.Y.Z`;
 3. creates the GitHub release (generated notes) and pushes `ghcr.io/<owner>/gbkel-redirects` with the tags `1.2.3`, `1.2` and `latest`;
 4. creates or updates the CapRover app (`CAPROVER_APP`): one instance, container port `3000`, force HTTPS, `ALIASES_URL` set to the raw `domainAliases.json` of `main`; then deploys that version.
