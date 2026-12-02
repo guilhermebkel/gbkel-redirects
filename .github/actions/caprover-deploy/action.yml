@@ -73,15 +73,30 @@ runs:
         api() {
           curl -sS --max-time 900 -H "x-captain-auth: ${TOKEN}" -H "x-namespace: captain" -H "content-type: application/json" "$@"
         }
-        # Why: CapRover answers a refusal with a status other than 100, sometimes under an HTTP error; curl is not given -f so the body, which has the reason, reaches `ok` instead of being thrown away.
-        ok() {
-          local step="$1" body
-          body=$(cat)
-          if ! jq -e '.status == 100' <<< "$body" > /dev/null 2>&1; then
-            echo "::error::CapRover refused to ${step}: $(jq -r '.description // "no description"' <<< "$body" 2>/dev/null || echo "${body:0:300}")"
+        # Why: CapRover answers a refusal with a status other than 100, sometimes under an HTTP error; curl is not given -f so the body, which has the reason, reaches this check instead of being thrown away.
+        # Why: "Another operation still in progress" means CapRover is busy with an earlier build or update and applied nothing, so the same request is sent again after a pause. Any other refusal is final.
+        call() {
+          local step="$1" body attempt=1
+          shift
+          while true; do
+            body=$(api "$@")
+            if jq -e '.status == 100' <<< "$body" > /dev/null 2>&1; then
+              return 0
+            fi
+            local reason
+            reason=$(jq -r '.description // "no description"' <<< "$body" 2>/dev/null || echo "${body:0:300}")
+            if [[ "$reason" == *"Another operation still in progress"* ]] && [ "$attempt" -lt "$BUSY_ATTEMPTS" ]; then
+              echo "CapRover is busy (attempt ${attempt} of ${BUSY_ATTEMPTS}) while trying to ${step}; trying again in ${BUSY_WAIT_SECONDS} s."
+              attempt=$((attempt + 1))
+              sleep "$BUSY_WAIT_SECONDS"
+              continue
+            fi
+            echo "::error::CapRover refused to ${step}: ${reason}"
             exit 1
-          fi
+          done
         }
+        BUSY_ATTEMPTS=10
+        BUSY_WAIT_SECONDS=30
 
         TOKEN=$(curl -fsS -H "x-namespace: captain" -H "content-type: application/json" \
           -d "$(jq -n --arg password "$CAPROVER_PASSWORD" '{password: $password}')" \
@@ -91,13 +106,13 @@ runs:
         definition() { api "${CAPROVER_URL}/api/v2/user/apps/appDefinitions" | jq -c --arg app "${1:-$APP}" '.data.appDefinitions[] | select(.appName == $app)'; }
 
         if [ -z "$(definition)" ]; then
-          api -d "$(jq -n --arg app "$APP" '{appName: $app, hasPersistentData: false}')" \
-            "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/register" | ok "register the app"
+          call "register the app" -d "$(jq -n --arg app "$APP" '{appName: $app, hasPersistentData: false}')" \
+            "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/register"
         fi
 
         if [ "$SUBDOMAIN_SSL" = "true" ] && [ "$(definition | jq -r '.hasDefaultSubDomainSsl')" != "true" ]; then
-          api -d "$(jq -n --arg app "$APP" '{appName: $app}')" \
-            "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/enablebasedomainssl" | ok "enable HTTPS on the default subdomain"
+          call "enable HTTPS on the default subdomain" -d "$(jq -n --arg app "$APP" '{appName: $app}')" \
+            "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/enablebasedomainssl"
         fi
 
         base=$(definition "${BASE_APP:-$APP}")
@@ -119,8 +134,8 @@ runs:
           | .envVars = ([$base[] | select(.key as $key | ($env | has($key) | not) and ($drop | index($key) | not))]
               + ($env | to_entries | map({key: .key, value: (.value | tostring)})))')
         [ -n "$update" ] || { echo "::error::The app ${APP} is not in the CapRover app list after it was registered"; exit 1; }
-        api -d "$update" "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/update" | ok "update the app settings"
+        call "update the app settings" -d "$update" "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/update"
 
         captain=$(jq -nc --arg image "$IMAGE_NAME" '{schemaVersion: 2, imageName: $image}')
-        api -d "$(jq -n --arg content "$captain" --arg sha "$GIT_SHA" '{captainDefinitionContent: $content, gitHash: $sha}')" \
-          "${CAPROVER_URL}/api/v2/user/apps/appData/${APP}" | ok "deploy the image"
+        call "deploy the image" -d "$(jq -n --arg content "$captain" --arg sha "$GIT_SHA" '{captainDefinitionContent: $content, gitHash: $sha}')" \
+          "${CAPROVER_URL}/api/v2/user/apps/appData/${APP}"

@@ -11,6 +11,8 @@ Run the `Release` workflow by hand (Actions, Release, Run workflow, on `main`) a
 3. creates the GitHub release (generated notes) and pushes `ghcr.io/<owner>/gbkel-redirects` with the tags `1.2.3`, `1.2` and `latest`;
 4. creates or updates the CapRover app (`CAPROVER_APP`): one instance, container port `3000`, force HTTPS, `ALIASES_URL` set to the raw `domainAliases.json` of `main`; then deploys that version.
 
+When CapRover answers "Another operation still in progress" (it is still busy with an earlier build or update and applied nothing), the deploy action sends the same request again every 30 seconds, up to 10 attempts. Any other refusal fails the deploy at once, with the reason CapRover gave.
+
 The version commit is pushed by `github-actions[bot]`, so a rule that blocks direct pushes to `main` has to let that bot through. Every pull request also builds the image (without pushing it), starts it and checks `/healthz` and one redirect, so a broken `Dockerfile` fails the PR and not the release.
 
 ## Settings of the repository
