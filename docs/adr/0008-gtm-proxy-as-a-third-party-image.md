@@ -8,7 +8,7 @@ Tracking blockers match the URLs of Google Tag Manager and Google Analytics, so 
 
 ## Decision
 
-The `Deploy GTM proxy` workflow creates or updates a CapRover app, `gtm-proxy`, that runs the upstream image, through the same `caprover-deploy` action as the redirect server, with neutral names and the GTM container restricted to ours. The app has no domain of its own: `cdn.guilherr.me` is an alias (a proxy, status 200) that the redirect server forwards to the app on the CapRover network, so the DNS and the certificate come from the sync that already exists. The sites load `static/js/gbkel.js`, which is `static/js/gtm.js` with the source changed to that host, so the page keeps one script tag on a host we serve and the proxy host appears in one file. We do not fork or build the image.
+The `gtm-proxy-image` and `gtm-proxy-deploy` jobs of the `Release` workflow create or update a CapRover app, `gtm-proxy`, that runs the upstream image, through the same `caprover-deploy` action as the redirect server, with neutral names and the GTM container restricted to ours. The app has no domain of its own: `cdn.guilherr.me` is an alias (a proxy, status 200) that the redirect server forwards to the app on the CapRover network, so the DNS and the certificate come from the sync that already exists. The sites load `static/js/gbkel.js`, which is `static/js/gtm.js` with the source changed to that host, so the page keeps one script tag on a host we serve and the proxy host appears in one file. We do not fork or build the image.
 
 ## Consequences
 
