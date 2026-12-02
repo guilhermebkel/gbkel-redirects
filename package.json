@@ -1,6 +1,6 @@
 {
   "name": "gbkel-redirects",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.28.0",
