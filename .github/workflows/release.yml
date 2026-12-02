@@ -9,6 +9,10 @@ on:
         default: patch
         type: choice
         options: [patch, minor, major, none]
+      proxy-ref:
+        description: "Commit of dnnspaul/go-gtm-ga-proxy to build (the pinned one when empty)"
+        required: false
+        default: ""
 
 concurrency:
   group: main-writes
@@ -16,6 +20,8 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/gbkel-redirects
+  PROXY_IMAGE: ghcr.io/${{ github.repository_owner }}/gtm-proxy
+  UPSTREAM_REF: 3cb5fe144321fd7fece7896524c6c9800ad3ca25
 
 permissions:
   contents: read
@@ -195,3 +201,130 @@ jobs:
           port: "3000"
           env: '{"ALIASES_URL": "https://raw.githubusercontent.com/${{ github.repository }}/main/domainAliases.json"}'
           git-sha: ${{ needs.version.outputs.sha }}
+
+  # Why: the upstream image is not published (its GHCR package answers 401) and its own Dockerfile cannot build from a clean checkout, so the release builds the proxy from a pinned commit into our GHCR (ADR 0009), and CapRover only points at that image.
+  gtm-proxy-image:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: actions/checkout@v4
+        with:
+          repository: dnnspaul/go-gtm-ga-proxy
+          ref: ${{ inputs.proxy-ref || env.UPSTREAM_REF }}
+          path: upstream
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.PROXY_IMAGE }}
+      # Why: CapRover runs on amd64 only, and the commit tag changes on every release, so CapRover always has a new image to pull.
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./upstream
+          file: docker/gtm-proxy.Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.PROXY_IMAGE }}:${{ needs.version.outputs.sha }}
+            ${{ env.PROXY_IMAGE }}:latest
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=gtm-proxy
+          cache-to: type=gha,mode=max,scope=gtm-proxy
+
+  gtm-proxy-deploy:
+    needs: [version, gtm-proxy-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      # Why: the proxy is reached as cdn.guilherr.me through an alias of domainAliases.json (the redirect server forwards to this app), so ENDPOINT_URI and COOKIE_DOMAIN name that host and its site, not the app; scripts/gbkel.test.mjs keeps the alias, static/js/gbkel.js and this file in step.
+      - id: config
+        run: |
+          set -euo pipefail
+          env=$(jq -nc '{
+            ENDPOINT_URI: "cdn.guilherr.me",
+            JS_SUBDIRECTORY: "assets",
+            HTML_SUBDIRECTORY: "frames",
+            GA_PLUGINS_DIRECTORYNAME: "mods",
+            GTM_FILENAME: "app.js",
+            GTM_A_FILENAME: "app2.js",
+            GA_FILENAME: "lib.js",
+            GADEBUG_FILENAME: "lib-dev.js",
+            GTAG_FILENAME: "boot.js",
+            GA_COLLECT_ENDPOINT: "/e",
+            GA_COLLECT_REDIRECT_ENDPOINT: "/e/r",
+            GA_COLLECT_J_ENDPOINT: "/e/j",
+            GA4_COLLECT_ENDPOINT: "/e/g",
+            GA_CACHE_TIME: "3600",
+            GTM_CACHE_TIME: "3600",
+            RESTRICT_GTM_IDS: "true",
+            GTM_IDS: "W4RVNG3,G-EDCB7MNEED",
+            ENABLE_SERVER_SIDE_GA_COOKIES: "true",
+            GA_SERVER_SIDE_COOKIE: "_sid",
+            GA_CLIENT_SIDE_COOKIE: "_ga",
+            COOKIE_DOMAIN: "guilherr.me",
+            COOKIE_SECURE: "true",
+            PROXY_IP_HEADER: "X-Forwarded-For",
+            PROXY_IP_HEADER_INDEX: "0",
+            ENABLE_DEBUG_OUTPUT: "false"
+          }')
+          echo "env=${env}" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/caprover-deploy
+        with:
+          url: ${{ vars.CAPROVER_URL }}
+          password: ${{ secrets.CAPROVER_PASSWORD }}
+          app: gtm-proxy
+          image: ${{ env.PROXY_IMAGE }}:${{ needs.version.outputs.sha }}
+          port: "8080"
+          force-ssl: "false"
+          env: ${{ steps.config.outputs.env }}
+          git-sha: ${{ needs.version.outputs.sha }}
+
+  # Why: the server in the image reloads domainAliases.json by itself; only the DNS records and the CapRover custom domains (with their certificates) need the APIs, and CapRover checks the DNS when it adds a domain, so Cloudflare goes first. It runs after the deploy because the CapRover app has to exist.
+  sync-domains:
+    needs: [version, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Point the DNS at CapRover (Cloudflare)
+        run: node src/Setup/CliSetup.ts sync --adapter cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE: ${{ vars.CLOUDFLARE_ZONE }}
+          CLOUDFLARE_CNAME_TARGET: ${{ vars.CLOUDFLARE_CNAME_TARGET }}
+      # Why: a record just created can take a moment to reach the resolver CapRover uses, so a failed attempt is retried a few times before the job fails.
+      - name: Register the domains on CapRover
+        env:
+          CAPROVER_URL: ${{ vars.CAPROVER_URL }}
+          CAPROVER_PASSWORD: ${{ secrets.CAPROVER_PASSWORD }}
+          CAPROVER_APP: ${{ vars.CAPROVER_APP }}
+        run: |
+          for attempt in 1 2 3 4; do
+            if node src/Setup/CliSetup.ts sync --adapter caprover; then exit 0; fi
+            echo "attempt ${attempt} failed; waiting for the DNS"
+            sleep 30
+          done
+          exit 1

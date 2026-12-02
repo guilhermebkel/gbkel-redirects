@@ -8,7 +8,7 @@ ADR 0008 pointed CapRover at the upstream image. CapRover could not pull it: GHC
 
 ## Decision
 
-The `Deploy GTM proxy` workflow checks out `dnnspaul/go-gtm-ga-proxy` at a commit pinned in the workflow (`UPSTREAM_REF`), builds it with our `docker/gtm-proxy.Dockerfile` (the upstream one plus `-mod=mod`, so the build writes `go.sum` and the Go checksum database still verifies each module), pushes the image to `ghcr.io/<owner>/gtm-proxy` and deploys that image by its commit tag. The licence of the upstream code is MIT; the image says where it came from.
+The `gtm-proxy-image` and `gtm-proxy-deploy` jobs of the `Release` workflow check out `dnnspaul/go-gtm-ga-proxy` at a commit pinned in the workflow (`UPSTREAM_REF`), build it with our `docker/gtm-proxy.Dockerfile` (the upstream one plus `-mod=mod`, so the build writes `go.sum` and the Go checksum database still verifies each module), push the image to `ghcr.io/<owner>/gtm-proxy` and deploy that image by its commit tag. The licence of the upstream code is MIT; the image says where it came from.
 
 ## Consequences
 

@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 
-const WORKFLOW = readFileSync(new URL("../.github/workflows/deploy-gtm-proxy.yml", import.meta.url), "utf8");
+const RELEASE_WORKFLOW = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+const WORKFLOW = RELEASE_WORKFLOW.slice(RELEASE_WORKFLOW.indexOf("  gtm-proxy-deploy:"), RELEASE_WORKFLOW.indexOf("  sync-domains:"));
 const ALIASES = JSON.parse(readFileSync(new URL("../domainAliases.json", import.meta.url), "utf8")).domainAliases;
 const SOURCE = readFileSync(new URL("../static/js/gbkel.js", import.meta.url), "utf8");
 
@@ -233,7 +234,7 @@ describe("static/js/gbkel.js", () => {
     expect(WORKFLOW).toContain(`${url.searchParams.get("id")}`);
   });
 
-  it("is reached through an alias that forwards to the app and the port of the deploy workflow", () => {
+  it("is reached through an alias that forwards to the app and the port of the GTM proxy deploy job", () => {
     const { urls } = runGbkel({ hostname: SITE });
     const { host } = new URL(urls[0] ?? "");
     const alias = ALIASES.find((entry) => entry.from === `${host}/*`);
