@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: "patch, minor or major"
+        description: "patch, minor or major; none releases the current version as is (or resumes a release that stopped after the tag)"
         required: true
         default: patch
         type: choice
-        options: [patch, minor, major]
+        options: [patch, minor, major, none]
 
 concurrency:
   group: main-writes
@@ -21,9 +21,53 @@ permissions:
   contents: read
 
 jobs:
-  version:
+  # Why: the release does not run the checks again. It only requires that CI passed on the commit being released (the latest one that is not a release commit), so a red or unfinished CI stops the release before anything is deployed or published.
+  ci-green:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Require a green CI on the commit being released
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits?sha=${GITHUB_SHA}&per_page=20" \
+            --jq '[.[] | select(.commit.message | test("^(chore\\(release\\)|release): ") | not)][0].sha')
+          if [ -z "$sha" ] || [ "$sha" = "null" ]; then
+            echo "No commit to check." >&2
+            exit 1
+          fi
+          echo "Checking CI on ${sha}"
+          status="null"
+          conclusion="null"
+          for attempt in $(seq 1 40); do
+            result=$(gh run list --workflow ci.yml --commit "$sha" --event push --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"' || true)
+            status=${result%% *}
+            conclusion=${result#* }
+            if [ "$status" = "completed" ]; then
+              break
+            fi
+            if [ "$status" = "null" ] && [ "$attempt" -ge 4 ]; then
+              break
+            fi
+            echo "CI on ${sha}: ${status}; waiting"
+            sleep 30
+          done
+          if [ "$conclusion" != "success" ]; then
+            echo "CI is not green on ${sha} (status: ${status}, conclusion: ${conclusion}). Fix or re-run CI, then release again." >&2
+            exit 1
+          fi
+
+  version:
+    needs: ci-green
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     outputs:
@@ -33,34 +77,43 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
       - id: bump
         env:
           BUMP: ${{ inputs.bump }}
         run: |
           set -euo pipefail
-          pnpm version "$BUMP" --no-git-tag-version
+          if [ "$BUMP" != "none" ]; then
+            npm version "$BUMP" --no-git-tag-version
+          fi
           version=$(node -p 'require("./package.json").version')
           if git rev-parse -q --verify "refs/tags/v${version}" > /dev/null; then
-            echo "v${version} is already released; pick patch, minor or major." >&2
-            exit 1
+            if [ "$BUMP" != "none" ]; then
+              echo "v${version} is already released; pick patch, minor or major." >&2
+              exit 1
+            fi
+            echo "resume=true" >> "$GITHUB_OUTPUT"
           fi
           echo "tag=v${version}" >> "$GITHUB_OUTPUT"
       - id: push
         env:
           TAG: ${{ steps.bump.outputs.tag }}
+          RESUME: ${{ steps.bump.outputs.resume }}
         run: |
           set -euo pipefail
+          if [ "$RESUME" = "true" ]; then
+            echo "${TAG} is already tagged; resuming from the tagged commit."
+            echo "sha=$(git rev-list -n 1 "$TAG")" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json
-          git commit -m "release: ${TAG} [skip ci]"
+          if ! git diff --cached --quiet; then
+            git commit -m "release: ${TAG} [skip ci]"
+          fi
           git tag -a "$TAG" -m "$TAG"
           git push origin HEAD:main "$TAG"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -68,6 +121,7 @@ jobs:
   github-release:
     needs: version
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -78,11 +132,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
-        run: gh release create "$TAG" --generate-notes --verify-tag --title "$TAG"
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "The GitHub Release ${TAG} already exists; skipping."
+          else
+            gh release create "$TAG" --generate-notes --verify-tag --title "$TAG"
+          fi
 
   image:
     needs: version
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -117,6 +177,7 @@ jobs:
   deploy:
     needs: [version, image]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:

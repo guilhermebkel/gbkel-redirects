@@ -19,6 +19,7 @@ jobs:
   sync:
     if: ${{ vars.CAPROVER_URL != '' && vars.CAPROVER_APP != '' && vars.CLOUDFLARE_ZONE != '' && vars.CLOUDFLARE_CNAME_TARGET != '' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
