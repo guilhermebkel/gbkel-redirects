@@ -2,7 +2,6 @@
   const GA_MEASUREMENT_ID = "G-EDCB7MNEED";
   const PROXY_ORIGIN = "https://cdn.guilherr.me";
   const ANALYTICS_SCRIPT_URL = `${PROXY_ORIGIN}/assets/boot.js?id=${GA_MEASUREMENT_ID}`;
-  const ADSENSE_SCRIPT_URL = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8181695516957399";
   const UNO_WIDGET_SCRIPT_URL = "https://uno.guilherr.me/widget.js";
   const UNO_WIDGET_LAYOUT = "tab";
   const LEGACY_UNO_CACHE_KEY = "@uno-game-sw-cache";
@@ -66,10 +65,6 @@
     // Why: gtag.js wraps `dataLayer.push` when it loads; wrapping it after the load keeps both wrappers running.
     script.addEventListener("load", connectDataLayer);
     document.head.append(script);
-  };
-
-  const loadAdsense = () => {
-    document.head.append(createScript(ADSENSE_SCRIPT_URL, { async: "", crossorigin: "anonymous" }));
   };
 
   const loadUnoWidget = () => {
@@ -214,7 +209,6 @@
       return;
     }
     loadAnalytics();
-    loadAdsense();
     const hostTasks = HOST_TO_TASKS[window.location.hostname] ?? [];
     hostTasks.forEach(runTask);
   };

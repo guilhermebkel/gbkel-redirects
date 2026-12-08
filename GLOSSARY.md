@@ -30,7 +30,7 @@ An alias *claims* a host for an adapter when its `adapters` list names it. Only 
 The pure layers (`Errors`, `Protocols`, `Utils`, `Schemas`, `Generators`). They import no Node built-in and do no IO, so every adapter shares them and tests need no network.
 
 **GTM proxy**:
-A CapRover app (`gtm-proxy`) that runs an image we build from a third-party project (ADR 0009) and serves Google Tag Manager and Analytics from our own host, with neutral file names. It has no domain of its own: an alias forwards `cdn.guilherr.me` to it, and sites load it through `static/js/gbkel.js`, which runs Google Analytics 4, AdSense and the UNO widget itself, with no Tag Manager container (ADR 0008, ADR 0010), and gives the sites one tracking API: `window.gbkel.track` and the `data-track-*` attributes (ADR 0011).
+A CapRover app (`gtm-proxy`) that runs an image we build from a third-party project (ADR 0009) and serves Google Tag Manager and Analytics from our own host, with neutral file names. It has no domain of its own: an alias forwards `cdn.guilherr.me` to it, and sites load it through `static/js/gbkel.js`, which runs Google Analytics 4 and the UNO widget itself, with no Tag Manager container (ADR 0008, ADR 0010), and gives the sites one tracking API: `window.gbkel.track` and the `data-track-*` attributes (ADR 0011).
 
 **Matcher**:
 The core code (`MatchUtil`) that takes a host, a path and a query string and returns the first alias in file order that matches, with the final location, or nothing.
