@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +6,7 @@ import type { IncomingHttpHeaders, Server } from "node:http";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import type { Alias } from "#app/Protocols/AliasProtocol.ts";
 import type { RunningServer } from "#app/Protocols/ServerProtocol.ts";
+import { AliasSchema } from "#app/Schemas/AliasSchema.ts";
 import { ServerSetup } from "#app/Setup/ServerSetup.ts";
 
 type RawResponse = {
@@ -86,6 +87,20 @@ describe("ServerSetup.start()", () => {
     const response = await send(running.port, "go.example.com", "/42?x=1");
 
     expect([response.status, response.headers.location]).toStrictEqual([301, "https://t.test/42?x=1"]);
+  });
+
+  it.each([
+    ["/", "https://guilherr.me/blog"],
+    ["/post/x?a=1", "https://guilherr.me/blog/post/x?a=1"],
+  ])("redirects the blog host of the real domainAliases.json for %s to %s", async (path, location) => {
+    const aliasesText = readFileSync("domainAliases.json", "utf8");
+    const aliasesJson: unknown = JSON.parse(aliasesText);
+    const realAliases = AliasSchema.parse(aliasesJson);
+    const running = await startServer(realAliases);
+
+    const response = await send(running.port, "blog.guilherr.me", path);
+
+    expect([response.status, response.headers.location]).toStrictEqual([301, location]);
   });
 
   it("proxies to the origin keeping the method, the path and the body", async () => {
