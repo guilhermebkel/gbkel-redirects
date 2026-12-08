@@ -45,13 +45,13 @@
 		{
 			"from": "blog.guilherr.me",
 			"to": "https://guilherr.me/blog",
-			"statusCode": 200,
+			"statusCode": 301,
 			"adapters": ["caprover"]
 		},
 		{
 			"from": "blog.guilherr.me/*",
-			"to": "https://guilherr.me/:splat",
-			"statusCode": 200,
+			"to": "https://guilherr.me/blog/:splat",
+			"statusCode": 301,
 			"adapters": ["caprover"]
 		},
 		{
