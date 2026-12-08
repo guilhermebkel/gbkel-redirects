@@ -9,6 +9,7 @@ const SOURCE = readFileSync(new URL("../static/js/gbkel.js", import.meta.url), "
 
 const SITE = "guilherr.me";
 const HUB = "uno.guilherr.me";
+const SITE_HOSTNAMES = [SITE, HUB, "pebo.guilherr.me", "192.168.0.10"];
 const MEASUREMENT_ID = "G-EDCB7MNEED";
 const LEGACY_UNO_CACHE_KEY = "@uno-game-sw-cache";
 
@@ -114,13 +115,16 @@ const readSiteEvents = (dataLayer = []) => {
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 describe("static/js/gbkel.js", () => {
-  it.each([SITE, HUB, "pebo.guilherr.me", "192.168.0.10"])("loads analytics and ads on %s", (hostname) => {
+  it.each(SITE_HOSTNAMES)("loads analytics on %s", (hostname) => {
     const { urls } = runGbkel({ hostname });
 
     expect(urls).toContain(`https://cdn.guilherr.me/assets/boot.js?id=${MEASUREMENT_ID}`);
-    expect(urls).toContain(
-      "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8181695516957399",
-    );
+  });
+
+  it.each(SITE_HOSTNAMES)("does not load AdSense on %s", (hostname) => {
+    const { urls } = runGbkel({ hostname });
+
+    expect(urls.some((url) => url.includes("googlesyndication.com") || url.includes("adsbygoogle"))).toBe(false);
   });
 
   it("starts the measurement with the js and config commands, in that order", () => {
