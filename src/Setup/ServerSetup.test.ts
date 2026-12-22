@@ -16,6 +16,10 @@ type RawResponse = {
 };
 
 const LOCAL_HOST = "127.0.0.1";
+const REAL_ALIASES_PATH = "domainAliases.json";
+const UNO_HOST = "uno.guilherr.me";
+const ZEROD_HOST = "zerod.guilherr.me";
+const PEBO_HOST = "pebo.guilherr.me";
 const closers: (() => Promise<void>)[] = [];
 const rootPrefix = join(tmpdir(), "server-root-");
 const publishedRoot = mkdtempSync(rootPrefix);
@@ -80,6 +84,12 @@ afterAll(() => {
   rmSync(publishedRoot, { recursive: true, force: true });
 });
 
+const readRealAliases = (): Alias[] => {
+  const aliasesText = readFileSync(REAL_ALIASES_PATH, "utf8");
+  const aliasesJson: unknown = JSON.parse(aliasesText);
+  return AliasSchema.parse(aliasesJson);
+};
+
 describe("ServerSetup.start()", () => {
   it("redirects with the alias status code and the location", async () => {
     const running = await startServer([{ from: "go.example.com/:id", to: "https://t.test/:id", statusCode: 301 }]);
@@ -93,14 +103,40 @@ describe("ServerSetup.start()", () => {
     ["/", "https://guilherr.me/blog"],
     ["/post/x?a=1", "https://guilherr.me/blog/post/x?a=1"],
   ])("redirects the blog host of the real domainAliases.json for %s to %s", async (path, location) => {
-    const aliasesText = readFileSync("domainAliases.json", "utf8");
-    const aliasesJson: unknown = JSON.parse(aliasesText);
-    const realAliases = AliasSchema.parse(aliasesJson);
-    const running = await startServer(realAliases);
+    const running = await startServer(readRealAliases());
 
     const response = await send(running.port, "blog.guilherr.me", path);
 
     expect([response.status, response.headers.location]).toStrictEqual([301, location]);
+  });
+
+  it.each([
+    [UNO_HOST, "/", "https://ultimatenostalgiaonline.com"],
+    [UNO_HOST, "/widget.js", "https://ultimatenostalgiaonline.com/widget.js"],
+    [ZEROD_HOST, "/", "https://zerod.ultimatenostalgiaonline.com"],
+    [ZEROD_HOST, "/room/abc?x=1", "https://zerod.ultimatenostalgiaonline.com/room/abc?x=1"],
+    [PEBO_HOST, "/table/7", "https://pebo.ultimatenostalgiaonline.com/table/7"],
+  ])("redirects the old game host %s for %s to %s in the real domainAliases.json", async (host, path, location) => {
+    const running = await startServer(readRealAliases());
+
+    const response = await send(running.port, host, path);
+
+    expect([response.status, response.headers.location]).toStrictEqual([301, location]);
+  });
+
+  it("claims the three old game hosts for caprover only, root and splat alike", () => {
+    const claimed = readRealAliases()
+      .filter((alias) => /^(uno|zerod|pebo)\.guilherr\.me(\/\*)?$/.test(alias.from))
+      .map((alias) => [alias.from, alias.adapters]);
+
+    expect(claimed).toStrictEqual([
+      ["uno.guilherr.me", ["caprover"]],
+      ["uno.guilherr.me/*", ["caprover"]],
+      ["zerod.guilherr.me", ["caprover"]],
+      ["zerod.guilherr.me/*", ["caprover"]],
+      ["pebo.guilherr.me", ["caprover"]],
+      ["pebo.guilherr.me/*", ["caprover"]],
+    ]);
   });
 
   it("proxies to the origin keeping the method, the path and the body", async () => {

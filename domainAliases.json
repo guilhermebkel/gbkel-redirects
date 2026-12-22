@@ -227,6 +227,42 @@
 			"to": "https://github.com/guilhermebkel",
 			"statusCode": 301,
 			"adapters": ["caprover"]
+		},
+		{
+			"from": "uno.guilherr.me",
+			"to": "https://ultimatenostalgiaonline.com",
+			"statusCode": 301,
+			"adapters": ["caprover"]
+		},
+		{
+			"from": "uno.guilherr.me/*",
+			"to": "https://ultimatenostalgiaonline.com/:splat",
+			"statusCode": 301,
+			"adapters": ["caprover"]
+		},
+		{
+			"from": "zerod.guilherr.me",
+			"to": "https://zerod.ultimatenostalgiaonline.com",
+			"statusCode": 301,
+			"adapters": ["caprover"]
+		},
+		{
+			"from": "zerod.guilherr.me/*",
+			"to": "https://zerod.ultimatenostalgiaonline.com/:splat",
+			"statusCode": 301,
+			"adapters": ["caprover"]
+		},
+		{
+			"from": "pebo.guilherr.me",
+			"to": "https://pebo.ultimatenostalgiaonline.com",
+			"statusCode": 301,
+			"adapters": ["caprover"]
+		},
+		{
+			"from": "pebo.guilherr.me/*",
+			"to": "https://pebo.ultimatenostalgiaonline.com/:splat",
+			"statusCode": 301,
+			"adapters": ["caprover"]
 		}
 	]
 }
