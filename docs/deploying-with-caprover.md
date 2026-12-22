@@ -46,6 +46,16 @@ Only the aliases that list `"caprover"` in `adapters` are moved (`docs/adapters.
 1. **Cloudflare:** creates (or repoints) a CNAME from the host to `CLOUDFLARE_CNAME_TARGET`, with the Cloudflare proxy off, so CapRover can issue its own certificate. It never deletes a record, and it stops if the host has a non-CNAME record.
 2. **CapRover:** adds the host as a custom domain of the app and turns SSL on, retrying a few times while the new record reaches the resolver; hosts no longer claimed are removed from the app.
 
+### Moving a host that already serves a site
+
+A host with a live site (a CNAME to GitHub Pages or Cloudflare Pages) moves in this order. The `cloudflare` step only repoints a CNAME: it never deletes a record and stops at a host with another record type, so the old custom domain has to go first.
+
+1. Remove the custom domain from the old project (GitHub Pages, Cloudflare Pages) by hand, so the host is free and nothing serves it.
+2. Run `Sync domains` (or `Release`): the CNAME now points to `CLOUDFLARE_CNAME_TARGET` and CapRover registers the host.
+3. Activate the aliases only once their new destinations are live. The redirect answers at once; a destination that is down gives its visitors an error.
+
+The three game hosts (`uno`, `zerod` and `pebo` under `guilherr.me`) follow this order: their aliases redirect to `ultimatenostalgiaonline.com` (the root and `/*`, path and query kept), and they are claimed for `caprover` only.
+
 There is no manual DNS step for a host in the Cloudflare zone. For a host outside it, use the `adapters` list only after pointing its DNS yourself, and expect the `cloudflare` step to refuse it. Run `Release` again with `bump` `none` after fixing anything: it resumes from the existing tag.
 
 ## The server
