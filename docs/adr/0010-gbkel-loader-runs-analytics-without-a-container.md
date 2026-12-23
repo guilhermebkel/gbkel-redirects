@@ -20,3 +20,7 @@ The proxy accepts the GA4 id next to the container id (`GTM_IDS`), and the conta
 - Debug on `localhost` is `?gbkel_debug`, replacing `?gtm_debug`.
 - Custom dimensions in GA4 for the event parameters are still configured in the GA4 panel.
 - `static/js/gtm.js`, `static/js/sw-cache.js` and the container id `W4RVNG3` in `GTM_IDS` are removed in a later pull request, when no site loads them.
+
+## Amendment (2026-12-23)
+
+The games moved to `ultimatenostalgiaonline.com`: the UNO widget is now loaded from `https://ultimatenostalgiaonline.com/widget.js` on `zerod.ultimatenostalgiaonline.com` and `pebo.ultimatenostalgiaonline.com` (the only hosts in `HOST_TO_TASKS`). The old game hosts under `guilherr.me` only redirect, so `gbkel.js` does not run on them. The legacy uno cache task (`refreshLegacyUnoCache`, `LEGACY_UNO_CACHE_VERSION`) is removed: the old `uno.guilherr.me` host only redirects, so its browsers no longer run this loader. The decision above is otherwise unchanged; the paragraph that describes the widget and the legacy cache is read with this amendment.
