@@ -8,10 +8,11 @@ const ALIASES = JSON.parse(readFileSync(new URL("../domainAliases.json", import.
 const SOURCE = readFileSync(new URL("../static/js/gbkel.js", import.meta.url), "utf8");
 
 const SITE = "guilherr.me";
-const HUB = "uno.guilherr.me";
-const SITE_HOSTNAMES = [SITE, HUB, "pebo.guilherr.me", "192.168.0.10"];
+const HUB = "ultimatenostalgiaonline.com";
+const WIDGET_URL = "https://ultimatenostalgiaonline.com/widget.js";
+const GAME_HOSTS = ["zerod.ultimatenostalgiaonline.com", "pebo.ultimatenostalgiaonline.com"];
+const SITE_HOSTNAMES = [SITE, HUB, ...GAME_HOSTS, "192.168.0.10"];
 const MEASUREMENT_ID = "G-EDCB7MNEED";
-const LEGACY_UNO_CACHE_KEY = "@uno-game-sw-cache";
 
 const createFakeScript = () => {
   const listeners = {};
@@ -24,17 +25,6 @@ const createFakeScript = () => {
     },
     addEventListener: (type, listener) => {
       listeners[type] = listener;
-    },
-  };
-};
-
-const createFakeStorage = (initial = {}) => {
-  const values = { ...initial };
-  return {
-    values,
-    getItem: (key) => values[key] ?? null,
-    setItem: (key, value) => {
-      values[key] = value;
     },
   };
 };
@@ -65,23 +55,16 @@ const createFakeElement = ({ attributes = {}, parent = null } = {}) => {
   return element;
 };
 
-const runGbkel = ({ hostname, search = "", storage = createFakeStorage(), dataLayer, canHover = true, lang = "en" }) => {
+const runGbkel = ({ hostname, search = "", dataLayer, canHover = true, lang = "en" }) => {
   const scripts = [];
   const documentListeners = {};
   const windowListeners = {};
   const clock = { now: 0 };
-  const deletedCaches = [];
-  const state = { reloadCount: 0 };
   const window = {
-    location: { hostname, search, reload: () => (state.reloadCount += 1) },
+    location: { hostname, search },
     matchMedia: () => ({ matches: canHover }),
     addEventListener: (type, listener) => {
       windowListeners[type] = listener;
-    },
-    localStorage: storage,
-    caches: {
-      keys: async () => ["old-a", "old-b"],
-      delete: async (name) => deletedCaches.push(name),
     },
   };
   if (dataLayer) {
@@ -100,7 +83,7 @@ const runGbkel = ({ hostname, search = "", storage = createFakeStorage(), dataLa
   runInNewContext(SOURCE, { window, document, performance: { now: () => clock.now } });
 
   const urls = scripts.map((script) => script.src);
-  return { window, document, scripts, urls, deletedCaches, state, documentListeners, windowListeners, clock };
+  return { window, document, scripts, urls, documentListeners, windowListeners, clock };
 };
 
 const readGtagCommands = (dataLayer) => Array.from(dataLayer)
@@ -111,8 +94,6 @@ const readSiteEvents = (dataLayer = []) => {
   const siteEvents = Array.from(dataLayer).filter((entry) => typeof entry.event === "string");
   return JSON.parse(JSON.stringify(siteEvents));
 };
-
-const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 describe("static/js/gbkel.js", () => {
   it.each(SITE_HOSTNAMES)("loads analytics on %s", (hostname) => {
@@ -155,17 +136,17 @@ describe("static/js/gbkel.js", () => {
     expect(scripts).toHaveLength(0);
   });
 
-  it.each(["zerod.guilherr.me", "pebo.guilherr.me"])("adds the widget as a tab on %s", (hostname) => {
+  it.each(GAME_HOSTS)("adds the widget as a tab on %s", (hostname) => {
     const { scripts } = runGbkel({ hostname });
-    const widget = scripts.find((script) => script.src === "https://uno.guilherr.me/widget.js");
+    const widget = scripts.find((script) => script.src === WIDGET_URL);
 
     expect(widget?.attributes).toStrictEqual({ "defer": "", "data-layout": "tab" });
   });
 
-  it.each([SITE, HUB, "herosplay.online"])("does not add the widget on %s", (hostname) => {
+  it.each([SITE, HUB, "herosplay.online", "zerod.guilherr.me", "pebo.guilherr.me"])("does not add the widget on %s", (hostname) => {
     const { urls } = runGbkel({ hostname });
 
-    expect(urls).not.toContain("https://uno.guilherr.me/widget.js");
+    expect(urls).not.toContain(WIDGET_URL);
   });
 
   it("sends the events that the page already put in the data layer once analytics has loaded", () => {
@@ -185,46 +166,6 @@ describe("static/js/gbkel.js", () => {
     const sent = readGtagCommands(window.dataLayer).filter(([command]) => command === "event");
 
     expect(sent).toStrictEqual([["event", "game_card_click", { game_id: "zerod" }]]);
-  });
-
-  it("clears the browser caches and reloads the uno site once when its legacy cache version changes", async () => {
-    const storage = createFakeStorage({ [LEGACY_UNO_CACHE_KEY]: "10" });
-    const { deletedCaches, state } = runGbkel({ hostname: HUB, storage });
-    await settle();
-
-    expect(storage.values[LEGACY_UNO_CACHE_KEY]).toBe("11");
-    expect(deletedCaches).toStrictEqual(["old-a", "old-b"]);
-    expect(state.reloadCount).toBe(1);
-  });
-
-  it("leaves the caches alone when the legacy uno cache version is current", async () => {
-    const storage = createFakeStorage({ [LEGACY_UNO_CACHE_KEY]: "11" });
-    const { deletedCaches, state } = runGbkel({ hostname: HUB, storage });
-    await settle();
-
-    expect(deletedCaches).toStrictEqual([]);
-    expect(state.reloadCount).toBe(0);
-  });
-
-  it("does not reload when the storage refuses to be written", async () => {
-    const storage = {
-      getItem: () => null,
-      setItem: () => {
-        throw new Error("blocked");
-      },
-    };
-    const { state } = runGbkel({ hostname: HUB, storage });
-    await settle();
-
-    expect(state.reloadCount).toBe(0);
-  });
-
-  it("only touches the caches on the hub", async () => {
-    const { deletedCaches, state } = runGbkel({ hostname: "zerod.guilherr.me" });
-    await settle();
-
-    expect(deletedCaches).toStrictEqual([]);
-    expect(state.reloadCount).toBe(0);
   });
 
   it("asks for the host, the file, the folder and the id that the alias and the deploy workflow configure", () => {
