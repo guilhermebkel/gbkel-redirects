@@ -72,6 +72,8 @@
   const HOST_TO_TASKS = {
     "zerod.ultimatenostalgiaonline.com": [loadUnoWidget],
     "pebo.ultimatenostalgiaonline.com": [loadUnoWidget],
+    "tilo.ultimatenostalgiaonline.com": [loadUnoWidget],
+    "abstruct.ultimatenostalgiaonline.com": [loadUnoWidget],
   };
 
   const runTask = (task) => task();
