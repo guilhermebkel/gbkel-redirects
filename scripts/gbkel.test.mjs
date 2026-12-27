@@ -10,7 +10,12 @@ const SOURCE = readFileSync(new URL("../static/js/gbkel.js", import.meta.url), "
 const SITE = "guilherr.me";
 const HUB = "ultimatenostalgiaonline.com";
 const WIDGET_URL = "https://ultimatenostalgiaonline.com/widget.js";
-const GAME_HOSTS = ["zerod.ultimatenostalgiaonline.com", "pebo.ultimatenostalgiaonline.com"];
+const GAME_HOSTS = [
+  "zerod.ultimatenostalgiaonline.com",
+  "pebo.ultimatenostalgiaonline.com",
+  "tilo.ultimatenostalgiaonline.com",
+  "abstruct.ultimatenostalgiaonline.com",
+];
 const SITE_HOSTNAMES = [SITE, HUB, ...GAME_HOSTS, "192.168.0.10"];
 const MEASUREMENT_ID = "G-EDCB7MNEED";
 
@@ -143,7 +148,7 @@ describe("static/js/gbkel.js", () => {
     expect(widget?.attributes).toStrictEqual({ "defer": "", "data-layout": "tab" });
   });
 
-  it.each([SITE, HUB, "herosplay.online", "zerod.guilherr.me", "pebo.guilherr.me"])("does not add the widget on %s", (hostname) => {
+  it.each([SITE, HUB, "herosplay.online", "zerod.guilherr.me", "pebo.guilherr.me", "tilo.guilherr.me", "abstruct.guilherr.me"])("does not add the widget on %s", (hostname) => {
     const { urls } = runGbkel({ hostname });
 
     expect(urls).not.toContain(WIDGET_URL);

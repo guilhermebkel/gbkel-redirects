@@ -24,3 +24,7 @@ The proxy accepts the GA4 id next to the container id (`GTM_IDS`), and the conta
 ## Amendment (2026-12-23)
 
 The games moved to `ultimatenostalgiaonline.com`: the UNO widget is now loaded from `https://ultimatenostalgiaonline.com/widget.js` on `zerod.ultimatenostalgiaonline.com` and `pebo.ultimatenostalgiaonline.com` (the only hosts in `HOST_TO_TASKS`). The old game hosts under `guilherr.me` only redirect, so `gbkel.js` does not run on them. The legacy uno cache task (`refreshLegacyUnoCache`, `LEGACY_UNO_CACHE_VERSION`) is removed: the old `uno.guilherr.me` host only redirects, so its browsers no longer run this loader. The decision above is otherwise unchanged; the paragraph that describes the widget and the legacy cache is read with this amendment.
+
+## Amendment (2026-12-27): two more game hosts
+
+`HOST_TO_TASKS` also loads the UNO widget (`loadUnoWidget`, `data-layout="tab"`) on `tilo.ultimatenostalgiaonline.com` and `abstruct.ultimatenostalgiaonline.com`. The hosts in `HOST_TO_TASKS` are now `zerod`, `pebo`, `tilo` and `abstruct` under `ultimatenostalgiaonline.com`; the sentence above that names only zerod and pebo is read with this list. The widget identifies its game by hostname, so the markup needs no `data-game`. Analytics still runs on every non-local host, the new ones included. The `guilherr.me` hosts of these games (`tilo.guilherr.me`, `abstruct.guilherr.me`) load neither the widget nor any task, and have no alias in `domainAliases.json` in this amendment.
